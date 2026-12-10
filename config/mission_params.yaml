@@ -1,0 +1,8 @@
+/**:
+  ros__parameters:
+    use_sim_time: True
+    stop_distance: 0.45
+    wait_seconds: 3.0
+    max_attempts: 2
+    waypoint_names: ['Waypoint 1', 'Waypoint 2']
+    waypoints: [1.0, 0.5, 0.0, 0.25, 0.9, 90.0]

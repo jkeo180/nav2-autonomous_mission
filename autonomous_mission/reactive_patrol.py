@@ -12,14 +12,15 @@ class LidarGuard(Node):
     """Monitors front-arc LiDAR ranges (+/- 20 deg) for unexpected close obstacles."""
 
     def __init__(self, stop_distance: float = 0.45):  # 1. Start driving to the waypoint
-        super().__init__('lidar_guard')		  #What this does:initializes the node,definitions
+        super().__init__('lidar_guard')		  # What this does:initializes the node,definitions
 
-        self.stop_distance = stop_distance
+        self.declare_parameter('stop_distance', 0.45)
+        self.stop_distance = self.get_parameter('stop_distance').value
         self.min_front_dist = float('inf')
         self.hazard_detected = False
         self.subscription = self.create_subscription(
             LaserScan,
-            '/scan',
+                '/scan',
             self.scan_callback,
             10
         )
@@ -30,7 +31,7 @@ class LidarGuard(Node):
             return
 
         # Front arc: indices 0..20 (0 to +20 deg) and last 20 indices (-20 to 0 deg) 
-        front_arc = list(msg.ranges[:20]) + list(msg.ranges[-20:])
+        front_arc = list(msg.ranges[:20]) + list(msg.ranges[-20:]) #what this block does: gets the front arc of the lidar scan, which is 40 degrees in total
         valid_ranges = [
             r for r in front_arc
             if math.isfinite(r) and max(msg.range_min, 0.12) < r < msg.range_max
@@ -64,16 +65,29 @@ def main():
     navigator.set_parameters([Parameter('use_sim_time', Parameter.Type.BOOL, True)])
 
     guard = LidarGuard(stop_distance=0.45)
+    guard.declare_parameter('wait_seconds', 3.0)
+    guard.declare_parameter('max_attempts', 2)
+    guard.declare_parameter('waypoint_names', ['Waypoint 1', 'Waypoint 2'])
+    guard.declare_parameter('waypoints', [1.0, 0.5, 0.0, 0.25, 0.9, 90.0])
 
+    wait_seconds = guard.get_parameter('wait_seconds').value
+    max_attempts = guard.get_parameter('max_attempts').value
+    names = guard.get_parameter('waypoint_names').value
+    flat_wps = guard.get_parameter('waypoints').value
     navigator.get_logger().info('Waiting for Nav2 to become active...')
     navigator.waitUntilNav2Active()
     navigator.get_logger().info('Nav2 active! Starting reactive LiDAR-guarded patrol.')
 
-    # Copy your verified open-floor waypoints from survey_patrol.py here:
+    
     mission_waypoints = [
         ('Waypoint 1', 1.0, 0.5, 0.0),
         ('Waypoint 2', 0.25, 0.9, 90.0),
     ]
+    mission_waypoints = [
+    (names[i // 3] if i // 3 < len(names) else f'Waypoint {i // 3 + 1}',
+     flat_wps[i], flat_wps[i + 1], flat_wps[i + 2])
+    for i in range(0, len(flat_wps), 3)
+]
 
     for name, x, y, yaw in mission_waypoints:
         attempts = 0
@@ -91,8 +105,8 @@ def main():
             while not navigator.isTaskComplete():
                 rclpy.spin_once(guard, timeout_sec=0.05)
                 rclpy.spin_once(navigator, timeout_sec=0.05)
-
-                if guard.hazard_detected:							# 3. If something gets too close, stop and set a flag
+                
+            if guard.hazard_detected:							# 3. If something gets too close, stop and set a flag
                     guard.get_logger().warn(
                         f'HAZARD ALERT: Obstacle at {guard.min_front_dist:.2f} m! Canceling goal...'
                     )
@@ -100,7 +114,7 @@ def main():
                     preempted_by_hazard = True
                     break
 
-                if time.time() - last_log >= 2.0:
+            if time.time() - last_log >= 2.0:                    
                     feedback = navigator.getFeedback()
                     dist = feedback.distance_remaining if feedback else 0.0
                     navigator.get_logger().info(
